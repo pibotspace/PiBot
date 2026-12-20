@@ -220,17 +220,19 @@ export function createExtensionRoute(user: UserBrowser, guard: BrowserGuard, log
     if (userLanes.has(lane) && userLanes.get(lane) !== run) userLanes.delete(lane);
     const botId = String(params.botId);
     if (name === "open") {
-      let privateOpen = false;
+      let botOnly = false;
       try {
         const parsed = new URL(String(params.url));
-        privateOpen =
-          !!browserPrivateNetworkHost(parsed.hostname) || approvedPrivateOrigin(rules, parsed);
+        // Only the Bot browser enforces workplace roots on file requests, including subresources.
+        botOnly =
+          parsed.protocol === "file:" ||
+          !!browserPrivateNetworkHost(parsed.hostname) ||
+          approvedPrivateOrigin(rules, parsed);
       } catch {
         /* The ordinary URL boundary reports malformed input. */
       }
-      // userBrowser:false picks the Bot browser for this run's pages, like a private address does:
-      // without it a Bot that gave up on a stuck page in the user's browser landed there again.
-      if (privateOpen || params.userBrowser === false) {
+      // Keep later actions (including screenshots) on the browser that opened the page.
+      if (botOnly || params.userBrowser === false) {
         if (privateLanes.size >= 256) privateLanes.delete(privateLanes.keys().next().value ?? "");
         privateLanes.set(lane, run);
         userLanes.delete(lane);
