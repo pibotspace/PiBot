@@ -188,7 +188,7 @@ describe("validateCron", () => {
     }
   });
 
-  it("handles Antarctica/Troll 2-hour DST fall-back and spring-forward transitions (#82)", async () => {
+  it("does not re-fire daily 02:00 across Antarctica/Troll 2-hour fall-back (#82)", async () => {
     const zone = "Antarctica/Troll";
 
     // Repro: at 2026-10-25T00:00Z (02:00+02:00), Troll falls back 2 hours at 01:00Z
@@ -210,17 +210,19 @@ describe("validateCron", () => {
     ]) {
       expect(nextCron("0 2 * * *", zone, Date.parse(iso))).toBe(nextDay02);
     }
+  });
 
-    // Daily crons around the 2-hour fall-back fire once under minute polling, [lastScheduledAt, now]
-    // polling, and single-scan windows.
-    const fallStart = Date.parse("2026-10-24T22:00:00.000Z");
-    const fallEnd = Date.parse("2026-10-25T04:00:00.000Z");
-    for (const [expr, expectedIso] of [
-      ["0 1 * * *", "2026-10-24T23:00:00.000Z"],
-      ["30 1 * * *", "2026-10-24T23:30:00.000Z"],
-      ["0 2 * * *", "2026-10-25T00:00:00.000Z"],
-      ["0 3 * * *", "2026-10-25T03:00:00.000Z"],
-    ] as const) {
+  it.each([
+    ["0 1 * * *", "2026-10-24T23:00:00.000Z"],
+    ["30 1 * * *", "2026-10-24T23:30:00.000Z"],
+    ["0 2 * * *", "2026-10-25T00:00:00.000Z"],
+    ["0 3 * * *", "2026-10-25T03:00:00.000Z"],
+  ] as const)(
+    "fires daily %s once across Antarctica/Troll 2-hour fall-back (#82)",
+    async (expr, expectedIso) => {
+      const zone = "Antarctica/Troll";
+      const fallStart = Date.parse("2026-10-24T22:00:00.000Z");
+      const fallEnd = Date.parse("2026-10-25T04:00:00.000Z");
       const expected = Date.parse(expectedIso);
       expect(await latestCron(expr, zone, fallStart, fallEnd, AbortSignal.timeout(5_000))).toBe(
         expected,
@@ -245,7 +247,13 @@ describe("validateCron", () => {
       }
       expect(minuteTicks).toEqual([expected]);
       expect(scheduleTicks).toEqual([expected]);
-    }
+    },
+  );
+
+  it("handles hourly, half-hourly, wide catch-up, and validation across Antarctica/Troll fall-back (#82)", async () => {
+    const zone = "Antarctica/Troll";
+    const fallStart = Date.parse("2026-10-24T22:00:00.000Z");
+    const fallEnd = Date.parse("2026-10-25T04:00:00.000Z");
 
     // Hourly and half-hourly crons keep firing every real hour / 30 minutes across the 2-hour fold.
     const hourlyHits: number[] = [];
@@ -292,6 +300,10 @@ describe("validateCron", () => {
         validateCron(expr, zone, FIVE_MINUTES, AbortSignal.timeout(5_000), beforeFall),
       ).resolves.toBeTypeOf("number");
     }
+  });
+
+  it("handles Antarctica/Troll 2-hour spring-forward jump (#82)", async () => {
+    const zone = "Antarctica/Troll";
 
     // Spring-forward 2-hour jump (2027-03-28 01:00+00:00 -> 03:00+02:00): single-scan and minute
     // polling agree and fire once for skipped local times.
