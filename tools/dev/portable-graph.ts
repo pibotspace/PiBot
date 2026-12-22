@@ -14,6 +14,8 @@ const [entryArg, ...rest] = process.argv.slice(2);
 if (!entryArg) throw new Error("usage: portable-graph.ts <entry> [--metafile out.json]");
 const metaOut = rest[0] === "--metafile" ? rest[1] : undefined;
 const builtins = new Set(builtinModules.flatMap((m) => [m, `node:${m}`]));
+// esbuild metafile keys always use forward slashes, even on Windows.
+const toMetaKey = (file: string) => relative(process.cwd(), file).replaceAll("\\", "/");
 
 // The same pi-ai → phone stand-in swap apps/mobile/metro.config.cjs applies.
 const { portableShimFor } = createRequire(import.meta.url)(
@@ -26,7 +28,7 @@ const phoneShims: Plugin = {
     b.onLoad({ filter: /@earendil-works.pi-ai.dist./ }, (args) => {
       const shim = portableShimFor(args.path);
       if (!shim) return undefined;
-      swapped.add(relative(process.cwd(), args.path));
+      swapped.add(toMetaKey(args.path));
       return { contents: readFileSync(shim, "utf8"), loader: "ts", resolveDir: dirname(shim) };
     });
   },
@@ -40,7 +42,7 @@ const recordBuiltins: Plugin = {
       // `fs/promises` is in builtinModules itself; `node:fs/x` style subpaths match by prefix.
       if (!builtins.has(args.path) && !builtins.has(args.path.split("/")[0] ?? ""))
         return undefined;
-      hits.push({ path: args.path, importer: relative(process.cwd(), args.importer) });
+      hits.push({ path: args.path, importer: toMetaKey(args.importer) });
       return { path: args.path, external: true };
     });
   },
