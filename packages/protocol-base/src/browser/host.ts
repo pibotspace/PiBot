@@ -361,8 +361,8 @@ export const BrowserHostMethods = {
       url: z.string().min(1).max(8192),
       newTab: z.boolean().optional(),
       /**
-       * Open in the user's own browser through the extension and keep this Bot's run there. Never
-       * served by the Bot browser: without the extension the call fails with a clear code.
+       * For public pages, true requires the user's extension and false selects the Bot browser.
+       * Local files and private network addresses always use the Bot browser.
        */
       userBrowser: z.boolean().optional(),
     }),
