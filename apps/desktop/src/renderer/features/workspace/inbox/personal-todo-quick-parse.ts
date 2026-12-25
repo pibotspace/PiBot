@@ -67,7 +67,7 @@ const ZH_DAYPART = "(?:凌晨|早上|早晨|上午|中午|下午|傍晚|晚上)"
 // Specific compound nouns beginning with "半" that must not be split off as ":30".
 const ZH_HALF_COMPOUND = "导体|小时|决赛|成品|透明|年度|年报|天假";
 // Suffixes after "分" that indicate the start of a Chinese word/duration rather than clock minutes.
-const ZH_MIN_CHAR = "分(?!钟|享|析|组|配|类|支|别|开)";
+const ZH_MIN_CHAR = "分(?!钟|享|析|组(?!织)|配|类|支(?!付|持)|别(?!忘))";
 // Duration/count units proving immediately attached digits belong to the title, not clock minutes.
 // Narrow exclusions (e.g. 页(?!面), 名(?!单)) avoid blocking real titles like "3点30页面评审".
 const ZH_ATTACHED_UNIT =
@@ -76,9 +76,9 @@ const ZH_ATTACHED_UNIT =
 // Shared minute alternatives reused across daypart and bare Chinese time patterns.
 const ZH_EXPLICIT_MINUTES = [
   `(?<explicitMin>\\d+)(?:${ZH_MIN_CHAR}|\\s+分(?=\\s|$))`,
-  `\\s+(?<spacedMin>\\d+)(?:${ZH_MIN_CHAR}|\\s+分(?=\\s|$))`,
+  `\\s+(?<spacedMin>\\d+)\\s*${ZH_MIN_CHAR}`,
   `(?<bareMin>\\d{2})(?!\\d)(?=\\s|$)(?!\\s*分钟)`,
-  `(?<bareSingleMin>\\d)(?!\\d)(?=\\s|$)(?!\\s*(?:分钟|个人))`,
+  `(?<bareSingleMin>\\d)(?!\\d)(?=\\s|$)(?!\\s*(?:分钟|个人(?=开会|参加|一起|来|到|去)))`,
 ].join("|");
 
 // Shared named-capture time body following a Chinese daypart.
