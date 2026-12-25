@@ -66,6 +66,30 @@ describe("parseQuickTodo", () => {
       title: "5 个人开会",
       dueAt: localDeadline("2026-12-24", "15:00"),
     });
+    expect(parseQuickTodo("下午 3 点 5 分钟汇报", NOW)).toEqual({
+      title: "5 分钟汇报",
+      dueAt: localDeadline("2026-12-24", "15:00"),
+    });
+    expect(parseQuickTodo("明天下午 3 点 30 分钟跑步", NOW)).toEqual({
+      title: "30 分钟跑步",
+      dueAt: localDeadline("2026-12-25", "15:00"),
+    });
+    expect(parseQuickTodo("明天下午3点5个人开会", NOW)).toEqual({
+      title: "5个人开会",
+      dueAt: localDeadline("2026-12-25", "15:00"),
+    });
+    expect(parseQuickTodo("明天下午3点半导体研讨会", NOW)).toEqual({
+      title: "半导体研讨会",
+      dueAt: localDeadline("2026-12-25", "15:00"),
+    });
+    expect(parseQuickTodo("明天下午3点半 开会", NOW)).toEqual({
+      title: "开会",
+      dueAt: localDeadline("2026-12-25", "15:30"),
+    });
+    expect(parseQuickTodo("明天 10 点 5 分钟汇报", NOW)).toEqual({
+      title: "5 分钟汇报",
+      dueAt: localDeadline("2026-12-25", "10:00"),
+    });
   });
 
   it("handles contracted day+daypart and noon/midnight daypart semantics", () => {
@@ -130,6 +154,26 @@ describe("parseQuickTodo", () => {
     });
     expect(parseQuickTodo("下午 25 点 开会", NOW)).toEqual({
       title: "下午 25 点 开会",
+      dueAt: null,
+    });
+    expect(parseQuickTodo("明天下午25点 开会", NOW)).toEqual({
+      title: "明天下午25点 开会",
+      dueAt: null,
+    });
+    expect(parseQuickTodo("下周一晚上8:70 读书", NOW)).toEqual({
+      title: "下周一晚上8:70 读书",
+      dueAt: null,
+    });
+    expect(parseQuickTodo("明晚8点75分 看书", NOW)).toEqual({
+      title: "明晚8点75分 看书",
+      dueAt: null,
+    });
+    expect(parseQuickTodo("明天下午3个人开会", NOW)).toEqual({
+      title: "明天下午3个人开会",
+      dueAt: null,
+    });
+    expect(parseQuickTodo("明晚8点750分 看书", NOW)).toEqual({
+      title: "明晚8点750分 看书",
       dueAt: null,
     });
   });
