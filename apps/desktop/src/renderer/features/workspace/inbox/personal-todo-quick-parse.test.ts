@@ -86,6 +86,34 @@ describe("parseQuickTodo", () => {
       title: "开会",
       dueAt: localDeadline("2026-12-25", "15:30"),
     });
+    expect(parseQuickTodo("明天下午3点半开会", NOW)).toEqual({
+      title: "开会",
+      dueAt: localDeadline("2026-12-25", "15:30"),
+    });
+    expect(parseQuickTodo("今晚8点半看电影", NOW)).toEqual({
+      title: "看电影",
+      dueAt: localDeadline("2026-12-24", "20:30"),
+    });
+    expect(parseQuickTodo("下午3点半开会", NOW)).toEqual({
+      title: "开会",
+      dueAt: localDeadline("2026-12-24", "15:30"),
+    });
+    expect(parseQuickTodo("明天下午3点半之前 交稿", NOW)).toEqual({
+      title: "交稿",
+      dueAt: localDeadline("2026-12-25", "15:30"),
+    });
+    expect(parseQuickTodo("明天下午3点30开会", NOW)).toEqual({
+      title: "开会",
+      dueAt: localDeadline("2026-12-25", "15:30"),
+    });
+    expect(parseQuickTodo("明天下午3点5 分钟汇报", NOW)).toEqual({
+      title: "5 分钟汇报",
+      dueAt: localDeadline("2026-12-25", "15:00"),
+    });
+    expect(parseQuickTodo("明天下午3点30 分钟跑步", NOW)).toEqual({
+      title: "30 分钟跑步",
+      dueAt: localDeadline("2026-12-25", "15:00"),
+    });
     expect(parseQuickTodo("明天 10 点 5 分钟汇报", NOW)).toEqual({
       title: "5 分钟汇报",
       dueAt: localDeadline("2026-12-25", "10:00"),
@@ -176,12 +204,40 @@ describe("parseQuickTodo", () => {
       title: "明晚8点750分 看书",
       dueAt: null,
     });
+    expect(parseQuickTodo("明晚8点 750分 看书", NOW)).toEqual({
+      title: "明晚8点 750分 看书",
+      dueAt: null,
+    });
+    expect(parseQuickTodo("明天下午3点 750分 开会", NOW)).toEqual({
+      title: "明天下午3点 750分 开会",
+      dueAt: null,
+    });
+    expect(parseQuickTodo("明天下午 3 点 75 分开会", NOW)).toEqual({
+      title: "明天下午 3 点 75 分开会",
+      dueAt: null,
+    });
+    expect(parseQuickTodo("下午 3 点 75 分开会", NOW)).toEqual({
+      title: "下午 3 点 75 分开会",
+      dueAt: null,
+    });
   });
 
   it("preserves existing Chinese and English date/time behavior", () => {
     expect(parseQuickTodo("明天 10 点 发周报", NOW)).toEqual({
       title: "发周报",
       dueAt: localDeadline("2026-12-25", "10:00"),
+    });
+    expect(parseQuickTodo("明天 10点30 发周报", NOW)).toEqual({
+      title: "发周报",
+      dueAt: localDeadline("2026-12-25", "10:30"),
+    });
+    expect(parseQuickTodo("明天10点30 发周报", NOW)).toEqual({
+      title: "发周报",
+      dueAt: localDeadline("2026-12-25", "10:30"),
+    });
+    expect(parseQuickTodo("10点30 开会", NOW)).toEqual({
+      title: "开会",
+      dueAt: localDeadline("2026-12-24", "10:30"),
     });
     expect(parseQuickTodo("周五前 交方案", NOW)).toEqual({
       title: "交方案",
