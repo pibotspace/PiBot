@@ -98,6 +98,7 @@ function launchSignature(input: OpenInput) {
     launch.target,
     launch.env ?? {},
     launch.writeRoots,
+    launch.denyWriteRoots ?? [],
     launch.cwd,
     launch.isolation,
     launch.botId ?? null,

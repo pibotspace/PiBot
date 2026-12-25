@@ -913,6 +913,7 @@ export class ExternalAgentsService {
       conversationId: string;
       cwd: string;
       writeRoots: readonly string[];
+      denyWriteRoots?: readonly string[];
       isolation: "sandbox" | "unisolated";
       /** A group plan step: the group's own default folder may be the write root. */
       groupId?: string;
@@ -939,6 +940,7 @@ export class ExternalAgentsService {
           env: launch.env,
           cwd: input.cwd,
           writeRoots: input.writeRoots,
+          ...(input.denyWriteRoots?.length ? { denyWriteRoots: input.denyWriteRoots } : {}),
           botId: record.botId,
           ...(input.groupId ? { groupId: input.groupId } : {}),
           isolation: input.isolation,
@@ -1001,6 +1003,7 @@ export class ExternalAgentsService {
       conversationId: string;
       cwd: string;
       writeRoots: readonly string[];
+      denyWriteRoots?: readonly string[];
       isolation: "sandbox" | "unisolated";
       signal: AbortSignal;
     },
@@ -1017,6 +1020,7 @@ export class ExternalAgentsService {
         env: launch.env,
         cwd: input.cwd,
         writeRoots: input.writeRoots,
+        ...(input.denyWriteRoots?.length ? { denyWriteRoots: input.denyWriteRoots } : {}),
         botId: record.botId,
         isolation: input.isolation,
         ...(launch.wsl ? { wsl: launch.wsl } : {}),
