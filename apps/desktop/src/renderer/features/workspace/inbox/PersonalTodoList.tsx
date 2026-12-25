@@ -33,15 +33,10 @@ export function PersonalTodoList({
   const view = settings?.personalTodoView ?? "list";
   const viewAction = useAction();
   const today = useCurrentDay();
-  const [selected, select] = useState(today);
-  const previousTodayRef = useRef(today);
-  useEffect(() => {
-    const previousToday = previousTodayRef.current;
-    previousTodayRef.current = today;
-    if (previousToday !== today) {
-      select((current) => (current === previousToday ? today : current));
-    }
-  }, [today]);
+  const [manualSelected, setManualSelected] = useState<string | null>(null);
+  const selected = manualSelected ?? today;
+  const select = useCallback((day: string) => setManualSelected(day), []);
+  const selectToday = useCallback(() => setManualSelected(null), []);
 
   const [quickText, setQuickText] = useState("");
   const [quickBusy, setQuickBusy] = useState(false);
@@ -402,6 +397,7 @@ export function PersonalTodoList({
           today={today}
           selected={selected}
           select={select}
+          selectToday={selectToday}
           created={reload}
           onDeleteWithUndo={requestDelete}
           hiddenId={hiddenId}

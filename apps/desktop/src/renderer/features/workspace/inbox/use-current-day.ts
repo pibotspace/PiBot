@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { dayKey } from "./personal-todo-calendar-date.ts";
 
 const MIN_MIDNIGHT_DELAY_MS = 50;
-// A fall-back DST day can last 25 hours.
-const MAX_MIDNIGHT_DELAY_MS = 25 * 60 * 60 * 1000;
+// A fall-back DST day can last 25 hours; keep the post-midnight safety margin intact.
+const MAX_MIDNIGHT_DELAY_MS = 25 * 60 * 60 * 1000 + MIN_MIDNIGHT_DELAY_MS;
 
 /** Milliseconds until just after the next local midnight (00:00:00.050). */
 export function msUntilNextLocalMidnight(now = new Date()): number {
@@ -22,24 +22,19 @@ export function useCurrentDay(enabled = true): string {
   useEffect(() => {
     if (!enabled) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const sync = () => {
-      const next = dayKey(new Date());
+    // Sample one timestamp per cycle so state update and next-midnight delay never straddle midnight.
+    const refreshAndSchedule = () => {
+      const now = new Date();
+      const next = dayKey(now);
       setToday((prev) => (prev === next ? prev : next));
-    };
-    const schedule = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => {
-        sync();
-        schedule();
-      }, msUntilNextLocalMidnight());
+      timer = setTimeout(refreshAndSchedule, msUntilNextLocalMidnight(now));
     };
     const onResume = () => {
       if (document.visibilityState === "hidden") return;
-      sync();
-      schedule();
+      refreshAndSchedule();
     };
-    sync();
-    schedule();
+    refreshAndSchedule();
     window.addEventListener("focus", onResume);
     document.addEventListener("visibilitychange", onResume);
     return () => {

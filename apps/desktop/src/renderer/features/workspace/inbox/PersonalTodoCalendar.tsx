@@ -23,6 +23,7 @@ export function PersonalTodoCalendar({
   today: todayProp,
   selected,
   select,
+  selectToday,
   created,
   onDeleteWithUndo,
   hiddenId,
@@ -32,6 +33,7 @@ export function PersonalTodoCalendar({
   today?: string;
   selected: string;
   select(day: string): void;
+  selectToday?(): void;
   created(): Promise<void>;
   onDeleteWithUndo?(todo: TodoWithOrigin): void;
   hiddenId?: string;
@@ -40,6 +42,7 @@ export function PersonalTodoCalendar({
   const { t, language } = useSettings();
   const action = useAction();
   const [creating, setCreating] = useState(false);
+  const [editingTodo, setEditingTodo] = useState<Todo | null>(null);
   const [revision, refresh] = useState(0);
   const [result, setResult] = useState<{
     key: string;
@@ -187,7 +190,10 @@ export function PersonalTodoCalendar({
             >
               ‹
             </Button>
-            <Button variant="pill" onClick={() => select(dayKey(new Date()))}>
+            <Button
+              variant="pill"
+              onClick={() => (selectToday ? selectToday() : select(dayKey(new Date())))}
+            >
               {t("personalTodos.today")}
             </Button>
             <Button
@@ -399,6 +405,7 @@ export function PersonalTodoCalendar({
                 refresh((n) => n + 1);
                 await created();
               }}
+              onEdit={() => setEditingTodo(todo)}
               onDelete={onDeleteWithUndo ? () => onDeleteWithUndo(todo) : undefined}
             />
           ))}
@@ -409,6 +416,16 @@ export function PersonalTodoCalendar({
         <PersonalTodoEditor
           initialDate={selected}
           close={() => setCreating(false)}
+          saved={async () => {
+            refresh((n) => n + 1);
+            await created();
+          }}
+        />
+      )}
+      {editingTodo && (
+        <PersonalTodoEditor
+          todo={editingTodo}
+          close={() => setEditingTodo(null)}
           saved={async () => {
             refresh((n) => n + 1);
             await created();

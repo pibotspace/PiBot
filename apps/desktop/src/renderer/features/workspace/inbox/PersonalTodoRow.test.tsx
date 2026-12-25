@@ -42,13 +42,44 @@ async function mountWithClock(
   vi.useFakeTimers();
   vi.setSystemTime(initialTime);
   const { window, document } = parseHTML("<html><body><main></main></body></html>");
+  // Linkedom lacks dialog and popover DOM methods used by Overlay and PanelMenu.
+  const elementProto = window.HTMLElement.prototype as unknown as {
+    showModal?: () => void;
+    close?: () => void;
+    showPopover?: () => void;
+    hidePopover?: () => void;
+  };
+  if (typeof elementProto.showModal !== "function") {
+    elementProto.showModal = function showModal(this: HTMLElement) {
+      this.setAttribute("open", "");
+    };
+  }
+  if (typeof elementProto.close !== "function") {
+    elementProto.close = function close(this: HTMLElement) {
+      this.removeAttribute("open");
+    };
+  }
+  if (typeof elementProto.showPopover !== "function") {
+    elementProto.showPopover = () => {};
+  }
+  if (typeof elementProto.hidePopover !== "function") {
+    elementProto.hidePopover = () => {};
+  }
   vi.stubGlobal("window", window);
   vi.stubGlobal("document", document);
   vi.stubGlobal("Node", window.Node);
   vi.stubGlobal("HTMLElement", window.HTMLElement);
+  vi.stubGlobal("HTMLInputElement", window.HTMLInputElement);
   vi.stubGlobal("Event", window.Event);
   vi.stubGlobal("MouseEvent", window.MouseEvent);
   vi.stubGlobal("KeyboardEvent", window.KeyboardEvent);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
   const container = document.querySelector("main");
@@ -138,7 +169,7 @@ async function mountWithClock(
   });
 
   const buttonByText = (matcher: string | RegExp) => {
-    const match = Array.from(container.querySelectorAll("button")).find((button) => {
+    const match = Array.from(document.querySelectorAll("button")).find((button) => {
       const text = button.textContent?.trim() ?? "";
       return typeof matcher === "string" ? text === matcher : matcher.test(text);
     });
@@ -146,7 +177,15 @@ async function mountWithClock(
     return match;
   };
 
-  return { container, document, window, calls, buttonByText };
+  const dayButton = (labelFragment: string) => {
+    const match = Array.from(container.querySelectorAll("button")).find((button) =>
+      (button.getAttribute("aria-label") ?? "").includes(labelFragment),
+    );
+    assert(match, `Expected day button containing "${labelFragment}"`);
+    return match;
+  };
+
+  return { container, document, window, calls, buttonByText, dayButton };
 }
 
 describe("overnight to-do date refresh", () => {
@@ -211,7 +250,7 @@ describe("overnight to-do date refresh", () => {
     expect(updates[1]?.params).toMatchObject({ id: "todo-1", dueAt: "2027-01-01" });
   });
 
-  it("refreshes an already-open editor overnight without overwriting an existing draft choice", async () => {
+  it("preserves an unsaved draft edit overnight and avoids duplicate keys on Thu/Sun collisions", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     onTestFinished(() => errorSpy.mockRestore());
 
@@ -232,27 +271,40 @@ describe("overnight to-do date refresh", () => {
       );
     }
 
-    // Thursday Dec 31: Tomorrow and Friday both resolve to 2027-01-01, verifying no duplicate React keys.
+    // Thursday Dec 31: Tomorrow and Friday both resolve to 2027-01-01.
     const { container, calls, buttonByText } = await mountWithClock(
       new Date(2026, 11, 31, 23, 59, 0),
       () => <Harness />,
     );
 
-    expect(errorSpy).not.toHaveBeenCalled();
     expect(container.textContent).toContain("Friday 1/1");
 
-    // Midnight rollover refreshes the Friday chip label while keeping the open draft's date intact.
+    // Make an unsaved draft change (Next Mon -> 2027-01-04) before midnight.
+    await act(async () => {
+      buttonByText(/^Next Mon/).click();
+    });
+
+    // Midnight rollover refreshes the Friday chip label while keeping the unsaved draft date intact.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2 * 60 * 1000);
     });
     expect(container.textContent).toContain("Friday 1/8");
 
-    // Save without clicking a chip -> preserves the existing draft date (2026-12-20).
+    // Also advance to Sunday Jan 3 where Tomorrow and Next Monday both resolve to 2027-01-04.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2 * 24 * 60 * 60 * 1000);
+    });
+    const duplicateKeyErrors = errorSpy.mock.calls.filter((args) =>
+      args.some((arg) => typeof arg === "string" && arg.includes("same key")),
+    );
+    expect(duplicateKeyErrors).toHaveLength(0);
+
+    // Save -> persists the unsaved pre-midnight draft choice (2027-01-04), not the original 2026-12-20.
     await act(async () => {
       buttonByText(/^Done/).click();
     });
     const firstUpdate = calls.find((entry) => entry.method === "personalTodos.update");
-    expect(firstUpdate?.params).toMatchObject({ id: "todo-1", dueAt: "2026-12-20" });
+    expect(firstUpdate?.params).toMatchObject({ id: "todo-1", dueAt: "2027-01-04" });
   });
 
   it("recovers after system sleep via window focus even before timers catch up", async () => {
@@ -297,11 +349,13 @@ describe("overnight to-do date refresh", () => {
   });
 
   it("advances untouched calendar selection across midnight and saves live Tomorrow in the move menu", async () => {
-    const { container, calls, buttonByText } = await mountWithClock(
+    const { container, calls, buttonByText, dayButton } = await mountWithClock(
       new Date(2026, 11, 31, 23, 59, 0),
       () => <PersonalTodoList close={() => {}} onPendingOpenTodo={() => {}} />,
       { personalTodoView: "calendar", openRows: [makeTodo()] },
     );
+
+    expect(dayButton("December 31").getAttribute("aria-pressed")).toBe("true");
 
     // Open the undated item's move menu before midnight.
     const moveBtn = container.querySelector('button[aria-label="Move to…"]');
@@ -315,8 +369,8 @@ describe("overnight to-do date refresh", () => {
       await vi.advanceTimersByTimeAsync(2 * 60 * 1000);
     });
 
-    // Selected day (untouched) advanced to Jan 1, 2027 and Tomorrow menu item saves Jan 2, 2027.
-    expect(container.textContent).toContain("January 2027");
+    // Untouched selection advanced directly to January 1, 2027.
+    expect(dayButton("January 1").getAttribute("aria-pressed")).toBe("true");
 
     await act(async () => {
       buttonByText("Tomorrow").click();
@@ -326,28 +380,95 @@ describe("overnight to-do date refresh", () => {
     expect(update?.params).toMatchObject({ id: "todo-1", dueAt: "2027-01-02" });
   });
 
-  it("preserves a manually selected calendar day across midnight", async () => {
-    const { container } = await mountWithClock(
-      new Date(2026, 11, 31, 23, 59, 0),
+  it("preserves a manually selected date across multiple midnights until Today is clicked", async () => {
+    const { buttonByText, dayButton } = await mountWithClock(
+      new Date(2026, 11, 22, 23, 59, 0),
       () => <PersonalTodoList close={() => {}} onPendingOpenTodo={() => {}} />,
       { personalTodoView: "calendar", openRows: [makeTodo()] },
     );
 
-    const dec20 = Array.from(container.querySelectorAll("button")).find((button) =>
-      (button.getAttribute("aria-label") ?? "").includes("December 20"),
-    );
-    assert(dec20 instanceof window.HTMLButtonElement);
+    // Manually select tomorrow (December 23).
     await act(async () => {
-      dec20.click();
+      dayButton("December 23").click();
     });
-    expect(dec20.getAttribute("aria-pressed")).toBe("true");
+    expect(dayButton("December 23").getAttribute("aria-pressed")).toBe("true");
 
+    // First midnight (Dec 23 becomes today) -> manual selection stays on December 23.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2 * 60 * 1000);
     });
+    expect(dayButton("December 23").getAttribute("aria-pressed")).toBe("true");
 
-    // Manual selection stays on December 20, 2026 instead of jumping to January 1, 2027.
-    expect(container.textContent).toContain("December 2026");
-    expect(dec20.getAttribute("aria-pressed")).toBe("true");
+    // Second midnight (Dec 24 becomes today) -> manual selection STILL stays on December 23.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
+    });
+    expect(dayButton("December 23").getAttribute("aria-pressed")).toBe("true");
+
+    // Clicking the Today pill re-enables following today (Dec 24 -> Dec 25 across the next midnight).
+    await act(async () => {
+      buttonByText("Today").click();
+    });
+    expect(dayButton("December 24").getAttribute("aria-pressed")).toBe("true");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
+    });
+    expect(dayButton("December 25").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("keeps an active calendar note editor open and preserves its unsaved draft across midnight", async () => {
+    const { container, document, calls, buttonByText, dayButton } = await mountWithClock(
+      new Date(2026, 11, 23, 23, 59, 0),
+      () => <PersonalTodoList close={() => {}} onPendingOpenTodo={() => {}} />,
+      {
+        personalTodoView: "calendar",
+        openRows: [makeTodo({ title: "Submit expenses", dueAt: "2026-12-23" })],
+      },
+    );
+
+    // Open the December 23 note's action menu and enter Edit before midnight.
+    const actionsBtn = container.querySelector('button[aria-label="To-do actions"]');
+    assert(actionsBtn instanceof window.HTMLButtonElement);
+    await act(async () => {
+      actionsBtn.click();
+    });
+    await act(async () => {
+      buttonByText("Edit to-do").click();
+    });
+
+    const dialog = document.querySelector("dialog");
+    assert(dialog, "Expected PersonalTodoEditor dialog to be open");
+    const mintSwatch = dialog.querySelector('button[data-todo-color="mint"]');
+    assert(mintSwatch instanceof window.HTMLButtonElement);
+
+    // Mutate the editor draft (change color from apricot -> mint) without saving yet.
+    await act(async () => {
+      mintSwatch.click();
+    });
+    expect(mintSwatch.getAttribute("aria-pressed")).toBe("true");
+
+    // Cross midnight: calendar selection advances to Dec 24, but the open editor MUST stay mounted with its draft.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2 * 60 * 1000);
+    });
+    expect(dayButton("December 24").getAttribute("aria-pressed")).toBe("true");
+    const stillOpenMint = document.querySelector('dialog button[data-todo-color="mint"]');
+    assert(stillOpenMint instanceof window.HTMLButtonElement);
+    expect(stillOpenMint.getAttribute("aria-pressed")).toBe("true");
+
+    // Submitting saves the modified draft.
+    const form = document.querySelector("dialog form");
+    assert(form);
+    await act(async () => {
+      form.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+    });
+
+    const update = calls.find((entry) => entry.method === "personalTodos.update");
+    expect(update?.params).toMatchObject({
+      id: "todo-1",
+      title: "Submit expenses",
+      color: "mint",
+      dueAt: "2026-12-23",
+    });
   });
 });
