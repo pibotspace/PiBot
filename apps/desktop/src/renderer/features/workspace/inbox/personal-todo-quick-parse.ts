@@ -66,9 +66,20 @@ export function quickDateChoices(now = new Date()) {
 const ZH_DAYPART = "(?:凌晨|早上|早晨|上午|中午|下午|傍晚|晚上)";
 // Specific compound nouns beginning with "半" that must not be split off as ":30".
 const ZH_HALF_COMPOUND = "导体|小时|决赛|成品|透明|年度|年报|天假";
-// Duration/count units that prove following digits belong to the title rather than clock minutes.
-const ZH_QUANTITY_UNIT =
-  "分钟|秒|小时|个人|个|位|名|楼|层|号|件|次|份|条|页|公里|米|岁|元|块|折|km\\b";
+// Suffixes after "分" that indicate the start of a Chinese word/duration rather than clock minutes.
+const ZH_MIN_CHAR = "分(?!钟|享|析|组|配|类|支|别|开)";
+// Duration/count units proving immediately attached digits belong to the title, not clock minutes.
+// Narrow exclusions (e.g. 页(?!面), 名(?!单)) avoid blocking real titles like "3点30页面评审".
+const ZH_ATTACHED_UNIT =
+  "分钟|秒|小时|个人|个|位(?!置)|名(?!单)|人(?!事|力|员|工)|楼|层|号|件|次|份|条|页(?!面)|公里|米|岁|元(?!旦)|块|折|km\\b";
+
+// Shared minute alternatives reused across daypart and bare Chinese time patterns.
+const ZH_EXPLICIT_MINUTES = [
+  `(?<explicitMin>\\d+)(?:${ZH_MIN_CHAR}|\\s+分(?=\\s|$))`,
+  `\\s+(?<spacedMin>\\d+)(?:${ZH_MIN_CHAR}|\\s+分(?=\\s|$))`,
+  `(?<bareMin>\\d{2})(?!\\d)(?=\\s|$)(?!\\s*分钟)`,
+  `(?<bareSingleMin>\\d)(?!\\d)(?=\\s|$)(?!\\s*(?:分钟|个人))`,
+].join("|");
 
 // Shared named-capture time body following a Chinese daypart.
 const ZH_DAYPART_TIME_BODY = [
@@ -76,10 +87,8 @@ const ZH_DAYPART_TIME_BODY = [
   "(?:",
   "\\s*[点时](?:",
   "钟",
-  `|(?<explicitMin>\\d+)(?:分(?!钟)|\\s+分(?=\\s|$))`,
-  `|\\s+(?<spacedMin>\\d+)(?:分(?!钟)|\\s+分(?=\\s|$))`,
-  `|(?<bareMin>\\d+)(?=\\s|$)(?!\\s*(?:${ZH_QUANTITY_UNIT}))`,
-  `|(?<titleMin>\\d{2,})(?!\\s*(?:${ZH_QUANTITY_UNIT}|[点时分:]))`,
+  `|${ZH_EXPLICIT_MINUTES}`,
+  `|(?<titleMin>\\d{2,})(?!\\d|\\s*(?:${ZH_ATTACHED_UNIT}|[点时:]))`,
   `|(?<half>半)(?!${ZH_HALF_COMPOUND})`,
   ")?",
   "|:(?<colonMin>\\d{2,})(?![:\\d])",
@@ -104,7 +113,7 @@ const ZH_STANDALONE_DAYPART_TIME_RE = new RegExp(
   "u",
 );
 const ZH_BARE_TIME_RE = new RegExp(
-  `(?:^|\\s)(?<hour>\\d{1,2})\\s*[点时](?:钟|(?<explicitMin>\\d+)(?:分(?!钟)|\\s+分(?=\\s|$))|\\s+(?<spacedMin>\\d+)(?:分(?!钟)|\\s+分(?=\\s|$))|(?<bareMin>\\d+)(?=\\s|$)(?!\\s*(?:${ZH_QUANTITY_UNIT}))|(?<half>半))?(?:之前|前(?=\\s|$))?(?=\\s|$)`,
+  `(?:^|\\s)(?<hour>\\d{1,2})\\s*[点时](?:钟|${ZH_EXPLICIT_MINUTES}|(?<half>半))?(?:之前|前(?=\\s|$))?(?=\\s|$)`,
   "u",
 );
 
@@ -144,7 +153,12 @@ function parseZhTimeGroups(
   if (groups.colonMin && groups.colonMin.length !== 2) return null;
   const rawHour = Number(groups.hour);
   const minuteText =
-    groups.colonMin ?? groups.explicitMin ?? groups.spacedMin ?? groups.bareMin ?? groups.titleMin;
+    groups.colonMin ??
+    groups.explicitMin ??
+    groups.spacedMin ??
+    groups.bareMin ??
+    groups.bareSingleMin ??
+    groups.titleMin;
   const minute = groups.half ? 30 : Number(minuteText ?? 0);
   const resolved = daypart
     ? resolveZhDaypartHour(daypart, rawHour)
