@@ -64,30 +64,47 @@ export function quickDateChoices(now = new Date()) {
 }
 
 const ZH_DAYPART = "(?:凌晨|早上|早晨|上午|中午|下午|傍晚|晚上)";
-// Excludes common Chinese compound words beginning with "半" (e.g. 半导体, 半小时) while allowing
-// natural attached phrases like "明天下午3点半开会" and "明天下午3点半之前 交稿".
-const ZH_HALF = "(半)(?!导体|小时|年|天|程|场|决赛|成品|透明|自动|数|价|路|夜)";
-// Chinese time body following a daypart. Capture groups (1-indexed within body):
-// 1: hour
-// 2: attached minutes with explicit 分 (never 分钟), e.g. "3点30分"
-// 3: spaced minutes with explicit 分 (never 分钟), e.g. "3 点 30 分" (never "3 点 5 分钟汇报")
-// 4: attached bare minutes before whitespace/end (never before 分钟), e.g. "3点30 开会"
-// 5: attached two-digit minutes before a CJK title (not durations/counts), e.g. "3点30开会"
-// 6: "半" (excluding compounds like "半导体")
-// 7: colon minutes, e.g. ":30" (validated <= 59 so ":70" is rejected cleanly)
-const ZH_DAYPART_TIME_BODY = `(\\d{1,2})(?:\\s*[点时](?:钟|(\\d+)\\s*分(?!钟)|\\s+(\\d+)\\s*分(?!钟)|(\\d+)(?=\\s|$)(?!\\s*分钟)|([0-5]\\d)(?!\\d|\\s*(?:分钟|个人|个|人|次|份|项|条|页|天|周|月|年|元|块|折|点|时|分|:))|${ZH_HALF})?(?![点时分:])|:(\\d{2})(?![:\\d]))(?:(?:前|之前)(?=\\s|$))?`;
+// Specific compound nouns beginning with "半" that must not be split off as ":30".
+const ZH_HALF_COMPOUND = "导体|小时|决赛|成品|透明|年度|年报|天假";
+// Duration/count units that prove following digits belong to the title rather than clock minutes.
+const ZH_QUANTITY_UNIT =
+  "分钟|秒|小时|个人|个|位|名|楼|层|号|件|次|份|条|页|公里|米|岁|元|块|折|km\\b";
+
+// Shared named-capture time body following a Chinese daypart.
+const ZH_DAYPART_TIME_BODY = [
+  "(?<hour>\\d{1,2})",
+  "(?:",
+  "\\s*[点时](?:",
+  "钟",
+  `|(?<explicitMin>\\d+)(?:分(?!钟)|\\s+分(?=\\s|$))`,
+  `|\\s+(?<spacedMin>\\d+)(?:分(?!钟)|\\s+分(?=\\s|$))`,
+  `|(?<bareMin>\\d+)(?=\\s|$)(?!\\s*(?:${ZH_QUANTITY_UNIT}))`,
+  `|(?<titleMin>\\d{2,})(?!\\s*(?:${ZH_QUANTITY_UNIT}|[点时分:]))`,
+  `|(?<half>半)(?!${ZH_HALF_COMPOUND})`,
+  ")?",
+  "|:(?<colonMin>\\d{2,})(?![:\\d])",
+  ")",
+  "(?:之前|前(?=\\s|$))?",
+].join("");
 
 const ZH_RELATIVE_WITH_DAYPART_RE = new RegExp(
-  `(?:^|\\s)(今天|明天|后天)(\\s*)(${ZH_DAYPART})\\s*${ZH_DAYPART_TIME_BODY}`,
+  `(?:^|\\s)(?<rel>今天|明天|后天)(?<sep>\\s*)(?<daypart>${ZH_DAYPART})\\s*${ZH_DAYPART_TIME_BODY}`,
   "u",
 );
 const ZH_WEEK_WITH_DAYPART_RE = new RegExp(
-  `(?:^|\\s)(下)?(?:周|星期)([日天一二三四五六])(\\s*)(${ZH_DAYPART})\\s*${ZH_DAYPART_TIME_BODY}`,
+  `(?:^|\\s)(?<next>下)?(?:周|星期)(?<weekday>[日天一二三四五六])(?<sep>\\s*)(?<daypart>${ZH_DAYPART})\\s*${ZH_DAYPART_TIME_BODY}`,
   "u",
 );
-const ZH_CONTRACTED_TIME_RE = new RegExp(`(?:^|\\s)(今|明)(早|晚)\\s*${ZH_DAYPART_TIME_BODY}`, "u");
+const ZH_CONTRACTED_TIME_RE = new RegExp(
+  `(?:^|\\s)(?<day>今|明)(?<part>早|晚)\\s*${ZH_DAYPART_TIME_BODY}`,
+  "u",
+);
 const ZH_STANDALONE_DAYPART_TIME_RE = new RegExp(
-  `(?:^|\\s)(${ZH_DAYPART})\\s*${ZH_DAYPART_TIME_BODY}`,
+  `(?:^|\\s)(?<daypart>${ZH_DAYPART})\\s*${ZH_DAYPART_TIME_BODY}`,
+  "u",
+);
+const ZH_BARE_TIME_RE = new RegExp(
+  `(?:^|\\s)(?<hour>\\d{1,2})\\s*[点时](?:钟|(?<explicitMin>\\d+)(?:分(?!钟)|\\s+分(?=\\s|$))|\\s+(?<spacedMin>\\d+)(?:分(?!钟)|\\s+分(?=\\s|$))|(?<bareMin>\\d+)(?=\\s|$)(?!\\s*(?:${ZH_QUANTITY_UNIT}))|(?<half>半))?(?:之前|前(?=\\s|$))?(?=\\s|$)`,
   "u",
 );
 
@@ -119,17 +136,19 @@ function resolveZhDaypartHour(
   return { hour: rawHour, rolloverNextDay: false };
 }
 
-function parseZhDaypartTimeGroups(
-  daypart: string,
-  groups: readonly (string | undefined)[],
+function parseZhTimeGroups(
+  groups: Readonly<Record<string, string | undefined>> | undefined,
+  daypart?: string,
 ): { timeStr: string; rolloverNextDay: boolean } | null {
-  const [hourText, attachedMin, spacedMin, bareMin, titleMin, halfText, colonMin] = groups;
-  if (!hourText) return null;
-  const rawHour = Number(hourText);
-  const minute = halfText
-    ? 30
-    : Number(colonMin ?? attachedMin ?? spacedMin ?? bareMin ?? titleMin ?? 0);
-  const resolved = resolveZhDaypartHour(daypart, rawHour);
+  if (!groups?.hour) return null;
+  if (groups.colonMin && groups.colonMin.length !== 2) return null;
+  const rawHour = Number(groups.hour);
+  const minuteText =
+    groups.colonMin ?? groups.explicitMin ?? groups.spacedMin ?? groups.bareMin ?? groups.titleMin;
+  const minute = groups.half ? 30 : Number(minuteText ?? 0);
+  const resolved = daypart
+    ? resolveZhDaypartHour(daypart, rawHour)
+    : { hour: rawHour, rolloverNextDay: false };
   if (resolved.hour < 0 || resolved.hour > 23 || minute < 0 || minute > 59) return null;
   return {
     timeStr: `${pad2(resolved.hour)}:${pad2(minute)}`,
@@ -152,33 +171,37 @@ export function parseQuickTodo(raw: string, now = new Date()): ParsedQuickTodo {
   let rest = original;
 
   // Validate attached Chinese date + daypart + time atomically before removing anything, so
-  // invalid times ("明天下午25点", "明晚8点75分", "明天下午 3 点 75 分开会") never become partial
+  // invalid times ("明天下午25点", "明晚8点75分", "明天下午3点75开会") never become partial
   // deadlines or fall through to bare-hour parsing.
   const zhRelativeDaypart = rest.match(ZH_RELATIVE_WITH_DAYPART_RE);
-  if (zhRelativeDaypart?.[1] && zhRelativeDaypart[3]) {
-    const parsedTime = parseZhDaypartTimeGroups(zhRelativeDaypart[3], zhRelativeDaypart.slice(4));
+  if (zhRelativeDaypart?.groups?.rel && zhRelativeDaypart.groups.daypart) {
+    const parsedTime = parseZhTimeGroups(
+      zhRelativeDaypart.groups,
+      zhRelativeDaypart.groups.daypart,
+    );
     if (parsedTime) {
-      const offset = zhRelativeDaypart[1] === "今天" ? 0 : zhRelativeDaypart[1] === "明天" ? 1 : 2;
+      const rel = zhRelativeDaypart.groups.rel;
+      const offset = rel === "今天" ? 0 : rel === "明天" ? 1 : 2;
       dateStr = dayKey(shiftDay(today, offset));
       timeStr = parsedTime.timeStr;
       rolloverNextDay = parsedTime.rolloverNextDay;
       rest = rest.replace(zhRelativeDaypart[0], " ");
-    } else if (zhRelativeDaypart[2] === "") {
+    } else if (zhRelativeDaypart.groups.sep === "") {
       return { title: original, dueAt: null };
     }
   }
 
   if (!dateStr) {
     const zhWeekDaypart = rest.match(ZH_WEEK_WITH_DAYPART_RE);
-    if (zhWeekDaypart?.[2] && zhWeekDaypart[4]) {
-      const target = ZH_WEEKDAYS[zhWeekDaypart[2]];
-      const parsedTime = parseZhDaypartTimeGroups(zhWeekDaypart[4], zhWeekDaypart.slice(5));
+    if (zhWeekDaypart?.groups?.weekday && zhWeekDaypart.groups.daypart) {
+      const target = ZH_WEEKDAYS[zhWeekDaypart.groups.weekday];
+      const parsedTime = parseZhTimeGroups(zhWeekDaypart.groups, zhWeekDaypart.groups.daypart);
       if (target !== undefined && parsedTime) {
-        dateStr = dayKey(nextWeekdayDate(today, target, Boolean(zhWeekDaypart[1])));
+        dateStr = dayKey(nextWeekdayDate(today, target, Boolean(zhWeekDaypart.groups.next)));
         timeStr = parsedTime.timeStr;
         rolloverNextDay = parsedTime.rolloverNextDay;
         rest = rest.replace(zhWeekDaypart[0], " ");
-      } else if (zhWeekDaypart[3] === "") {
+      } else if (zhWeekDaypart.groups.sep === "") {
         return { title: original, dueAt: null };
       }
     }
@@ -186,11 +209,11 @@ export function parseQuickTodo(raw: string, now = new Date()): ParsedQuickTodo {
 
   if (!dateStr) {
     const zhContracted = rest.match(ZH_CONTRACTED_TIME_RE);
-    if (zhContracted?.[1] && zhContracted[2]) {
-      const daypart = zhContracted[2] === "早" ? "上午" : "晚上";
-      const parsedTime = parseZhDaypartTimeGroups(daypart, zhContracted.slice(3));
+    if (zhContracted?.groups?.day && zhContracted.groups.part) {
+      const daypart = zhContracted.groups.part === "早" ? "上午" : "晚上";
+      const parsedTime = parseZhTimeGroups(zhContracted.groups, daypart);
       if (parsedTime) {
-        const offset = zhContracted[1] === "今" ? 0 : 1;
+        const offset = zhContracted.groups.day === "今" ? 0 : 1;
         dateStr = dayKey(shiftDay(today, offset));
         timeStr = parsedTime.timeStr;
         rolloverNextDay = parsedTime.rolloverNextDay;
@@ -243,27 +266,20 @@ export function parseQuickTodo(raw: string, now = new Date()): ParsedQuickTodo {
   // Extract optional standalone time phrase when not already parsed with the date.
   if (!timeStr) {
     const zhDaypartTime = rest.match(ZH_STANDALONE_DAYPART_TIME_RE);
-    if (zhDaypartTime?.[1]) {
-      const parsedDaypart = parseZhDaypartTimeGroups(zhDaypartTime[1], zhDaypartTime.slice(2));
+    if (zhDaypartTime?.groups?.daypart) {
+      const parsedDaypart = parseZhTimeGroups(zhDaypartTime.groups, zhDaypartTime.groups.daypart);
       if (parsedDaypart) {
         timeStr = parsedDaypart.timeStr;
         rolloverNextDay = parsedDaypart.rolloverNextDay;
         rest = rest.replace(zhDaypartTime[0], " ");
       }
     } else {
-      const zhBareTime = rest.match(
-        /(?:^|\s)(\d{1,2})\s*[点时](?:钟|(\d+)\s*分(?!钟)|\s+(\d+)\s*分(?!钟)|(\d+)(?=\s|$)(?!\s*分钟)|半)?(?:(?:前|之前)(?=\s|$))?(?=\s|$)/u,
-      );
-      if (zhBareTime?.[1]) {
-        const hour = Number(zhBareTime[1]);
-        const minute = zhBareTime[0].includes("半")
-          ? 30
-          : Number(zhBareTime[2] ?? zhBareTime[3] ?? zhBareTime[4] ?? 0);
-        if (hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59) {
-          timeStr = `${pad2(hour)}:${pad2(minute)}`;
-          rest = rest.replace(zhBareTime[0], " ");
-        }
-      } else {
+      const zhBareTime = rest.match(ZH_BARE_TIME_RE);
+      const parsedBare = zhBareTime ? parseZhTimeGroups(zhBareTime.groups) : null;
+      if (zhBareTime && parsedBare) {
+        timeStr = parsedBare.timeStr;
+        rest = rest.replace(zhBareTime[0], " ");
+      } else if (!zhBareTime) {
         const enTime = rest.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/iu);
         if (enTime?.[1]) {
           let hour = Number(enTime[1]);
