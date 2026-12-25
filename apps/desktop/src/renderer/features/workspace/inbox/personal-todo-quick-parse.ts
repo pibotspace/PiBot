@@ -121,6 +121,12 @@ function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
 
+/** Removes only the matched span at `match.index` so earlier identical prefixes stay intact. */
+function removeMatch(text: string, match: RegExpMatchArray): string {
+  if (match.index === undefined) return text;
+  return `${text.slice(0, match.index)} ${text.slice(match.index + match[0].length)}`;
+}
+
 function resolveZhDaypartHour(
   daypart: string,
   rawHour: number,
@@ -199,7 +205,7 @@ export function parseQuickTodo(raw: string, now = new Date()): ParsedQuickTodo {
       dateStr = dayKey(shiftDay(today, offset));
       timeStr = parsedTime.timeStr;
       rolloverNextDay = parsedTime.rolloverNextDay;
-      rest = rest.replace(zhRelativeDaypart[0], " ");
+      rest = removeMatch(rest, zhRelativeDaypart);
     } else if (zhRelativeDaypart.groups.sep === "") {
       return { title: original, dueAt: null };
     }
@@ -214,7 +220,7 @@ export function parseQuickTodo(raw: string, now = new Date()): ParsedQuickTodo {
         dateStr = dayKey(nextWeekdayDate(today, target, Boolean(zhWeekDaypart.groups.next)));
         timeStr = parsedTime.timeStr;
         rolloverNextDay = parsedTime.rolloverNextDay;
-        rest = rest.replace(zhWeekDaypart[0], " ");
+        rest = removeMatch(rest, zhWeekDaypart);
       } else if (zhWeekDaypart.groups.sep === "") {
         return { title: original, dueAt: null };
       }
@@ -231,7 +237,7 @@ export function parseQuickTodo(raw: string, now = new Date()): ParsedQuickTodo {
         dateStr = dayKey(shiftDay(today, offset));
         timeStr = parsedTime.timeStr;
         rolloverNextDay = parsedTime.rolloverNextDay;
-        rest = rest.replace(zhContracted[0], " ");
+        rest = removeMatch(rest, zhContracted);
       } else {
         return { title: original, dueAt: null };
       }
@@ -244,7 +250,7 @@ export function parseQuickTodo(raw: string, now = new Date()): ParsedQuickTodo {
     if (zhRelative?.[1]) {
       const offset = zhRelative[1] === "今天" ? 0 : zhRelative[1] === "明天" ? 1 : 2;
       dateStr = dayKey(shiftDay(today, offset));
-      rest = rest.replace(zhRelative[0], " ");
+      rest = removeMatch(rest, zhRelative);
     } else {
       const zhWeek = rest.match(
         /(?:^|\s)(下)?(?:周|星期)([日天一二三四五六])(?:前|之前)?(?=\s|$|\d)/u,
@@ -253,14 +259,14 @@ export function parseQuickTodo(raw: string, now = new Date()): ParsedQuickTodo {
         const target = ZH_WEEKDAYS[zhWeek[2]];
         if (target !== undefined) {
           dateStr = dayKey(nextWeekdayDate(today, target, Boolean(zhWeek[1])));
-          rest = rest.replace(zhWeek[0], " ");
+          rest = removeMatch(rest, zhWeek);
         }
       } else {
         const enRelative = rest.match(/\b(today|tomorrow)\b/iu);
         if (enRelative?.[1]) {
           const offset = enRelative[1].toLowerCase() === "today" ? 0 : 1;
           dateStr = dayKey(shiftDay(today, offset));
-          rest = rest.replace(enRelative[0], " ");
+          rest = removeMatch(rest, enRelative);
         } else {
           const enWeek = rest.match(
             /\b(next\s+)?(mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b/iu,
@@ -269,7 +275,7 @@ export function parseQuickTodo(raw: string, now = new Date()): ParsedQuickTodo {
             const target = EN_WEEKDAYS[enWeek[2].toLowerCase()];
             if (target !== undefined) {
               dateStr = dayKey(nextWeekdayDate(today, target, Boolean(enWeek[1])));
-              rest = rest.replace(enWeek[0], " ");
+              rest = removeMatch(rest, enWeek);
             }
           }
         }
@@ -285,14 +291,14 @@ export function parseQuickTodo(raw: string, now = new Date()): ParsedQuickTodo {
       if (parsedDaypart) {
         timeStr = parsedDaypart.timeStr;
         rolloverNextDay = parsedDaypart.rolloverNextDay;
-        rest = rest.replace(zhDaypartTime[0], " ");
+        rest = removeMatch(rest, zhDaypartTime);
       }
     } else {
       const zhBareTime = rest.match(ZH_BARE_TIME_RE);
       const parsedBare = zhBareTime ? parseZhTimeGroups(zhBareTime.groups) : null;
       if (zhBareTime && parsedBare) {
         timeStr = parsedBare.timeStr;
-        rest = rest.replace(zhBareTime[0], " ");
+        rest = removeMatch(rest, zhBareTime);
       } else if (!zhBareTime) {
         const enTime = rest.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/iu);
         if (enTime?.[1]) {
@@ -303,13 +309,13 @@ export function parseQuickTodo(raw: string, now = new Date()): ParsedQuickTodo {
           if (meridiem === "am" && hour === 12) hour = 0;
           if (hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59) {
             timeStr = `${pad2(hour)}:${pad2(minute)}`;
-            rest = rest.replace(enTime[0], " ");
+            rest = removeMatch(rest, enTime);
           }
         } else {
           const clock = rest.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/u);
           if (clock?.[1] && clock[2]) {
             timeStr = `${pad2(Number(clock[1]))}:${clock[2]}`;
-            rest = rest.replace(clock[0], " ");
+            rest = removeMatch(rest, clock);
           }
         }
       }

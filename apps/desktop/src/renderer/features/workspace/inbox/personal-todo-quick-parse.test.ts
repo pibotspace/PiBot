@@ -457,6 +457,33 @@ describe("parseQuickTodo", () => {
     });
     expect(parseQuickTodo("   ", NOW)).toEqual({ title: "", dueAt: null });
   });
+
+  it("removes only the matched span when an earlier title word shares the same prefix", () => {
+    expect(parseQuickTodo("核对 明天下午茶菜单 明天下午 3 点 备料", NOW)).toEqual({
+      title: "核对 明天下午茶菜单 备料",
+      dueAt: localDeadline("2026-12-25", "15:00"),
+    });
+    expect(parseQuickTodo("核对 明天下午茶菜单 明天 备料", NOW)).toEqual({
+      title: "核对 明天下午茶菜单 备料",
+      dueAt: "2026-12-25",
+    });
+    expect(parseQuickTodo("讨论 周五活动方案 周五 交稿", NOW)).toEqual({
+      title: "讨论 周五活动方案 交稿",
+      dueAt: "2026-12-25",
+    });
+    expect(parseQuickTodo("核对 3 点建议 3 点 开会", NOW)).toEqual({
+      title: "核对 3 点建议 开会",
+      dueAt: localDeadline("2026-12-24", "03:00"),
+    });
+    expect(parseQuickTodo("review tomorrowland tomorrow 3pm", NOW)).toEqual({
+      title: "review tomorrowland",
+      dueAt: localDeadline("2026-12-25", "15:00"),
+    });
+    expect(parseQuickTodo("check 14:300 ticket 14:30 review", NOW)).toEqual({
+      title: "check 14:300 ticket review",
+      dueAt: localDeadline("2026-12-24", "14:30"),
+    });
+  });
 });
 
 describe("quickDateChoices", () => {
