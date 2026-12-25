@@ -6,9 +6,9 @@ import styles from "./inbox.module.css";
 import { PersonalTodoCalendar } from "./PersonalTodoCalendar.tsx";
 import type { HandedOffInfo } from "./PersonalTodoHandOff.tsx";
 import { PersonalTodoRow, type TodoWithOrigin } from "./PersonalTodoRow.tsx";
-import { dayKey } from "./personal-todo-calendar-date.ts";
 import { parseQuickTodo } from "./personal-todo-quick-parse.ts";
 import { clearTodoRepeat, nextRepeatDueAt, readTodoRepeat } from "./personal-todo-repeat.ts";
+import { useCurrentDay } from "./use-current-day.ts";
 
 type Rows = MethodResults["personalTodos.list"];
 const PAGE = 50;
@@ -32,7 +32,16 @@ export function PersonalTodoList({
   const action = useAction();
   const view = settings?.personalTodoView ?? "list";
   const viewAction = useAction();
-  const [selected, select] = useState(() => dayKey(new Date()));
+  const today = useCurrentDay();
+  const [selected, select] = useState(today);
+  const previousTodayRef = useRef(today);
+  useEffect(() => {
+    const previousToday = previousTodayRef.current;
+    previousTodayRef.current = today;
+    if (previousToday !== today) {
+      select((current) => (current === previousToday ? today : current));
+    }
+  }, [today]);
 
   const [quickText, setQuickText] = useState("");
   const [quickBusy, setQuickBusy] = useState(false);
@@ -390,6 +399,7 @@ export function PersonalTodoList({
         <PersonalTodoCalendar
           close={close}
           statuses={["open", "done"]}
+          today={today}
           selected={selected}
           select={select}
           created={reload}
@@ -452,6 +462,7 @@ export function PersonalTodoList({
                 <PersonalTodoRow
                   key={todo.id}
                   todo={todo}
+                  today={today}
                   editing={editingId === todo.id}
                   handedOff={handedOffById[todo.id]}
                   onStartEdit={() => setEditingId(todo.id)}
@@ -500,6 +511,7 @@ export function PersonalTodoList({
                     <PersonalTodoRow
                       key={todo.id}
                       todo={todo}
+                      today={today}
                       editing={editingId === todo.id}
                       handedOff={handedOffById[todo.id]}
                       onStartEdit={() => setEditingId(todo.id)}

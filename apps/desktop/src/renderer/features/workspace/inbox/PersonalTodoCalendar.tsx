@@ -8,6 +8,7 @@ import { PersonalTodoEditor } from "./PersonalTodoEditor.tsx";
 import { PersonalTodoNote } from "./PersonalTodoNote.tsx";
 import type { TodoWithOrigin } from "./PersonalTodoRow.tsx";
 import { dayDate, dayKey, dueIsPast, shiftDay } from "./personal-todo-calendar-date.ts";
+import { useCurrentDay } from "./use-current-day.ts";
 
 type Todos = MethodResults["personalTodos.list"];
 type Todo = Todos[number];
@@ -19,6 +20,7 @@ function overdue(todo: Todo) {
 export function PersonalTodoCalendar({
   close,
   statuses,
+  today: todayProp,
   selected,
   select,
   created,
@@ -27,6 +29,7 @@ export function PersonalTodoCalendar({
 }: {
   close(): void;
   statuses: readonly Todo["status"][];
+  today?: string;
   selected: string;
   select(day: string): void;
   created(): Promise<void>;
@@ -49,8 +52,9 @@ export function PersonalTodoCalendar({
   const [dropDay, setDropDay] = useState<string | null>(null);
   const [moveMenuId, setMoveMenuId] = useState<string | null>(null);
 
-  const today = dayKey(new Date());
-  const tomorrow = dayKey(shiftDay(new Date(), 1));
+  const liveToday = useCurrentDay(todayProp === undefined);
+  const today = todayProp ?? liveToday;
+  const tomorrow = dayKey(shiftDay(dayDate(today), 1));
   const month = selected.slice(0, 7);
   const first = dayDate(`${month}-01`);
   const last = new Date(first.getFullYear(), first.getMonth() + 1, 0, 12);
@@ -183,7 +187,7 @@ export function PersonalTodoCalendar({
             >
               ‹
             </Button>
-            <Button variant="pill" onClick={() => select(today)}>
+            <Button variant="pill" onClick={() => select(dayKey(new Date()))}>
               {t("personalTodos.today")}
             </Button>
             <Button
@@ -343,7 +347,7 @@ export function PersonalTodoCalendar({
                           type="button"
                           role="menuitem"
                           className={styles.todoMenuItem}
-                          onClick={() => assignDate(todo, today)}
+                          onClick={() => assignDate(todo, dayKey(new Date()))}
                         >
                           {t("personalTodos.today")}
                         </button>
@@ -351,7 +355,7 @@ export function PersonalTodoCalendar({
                           type="button"
                           role="menuitem"
                           className={styles.todoMenuItem}
-                          onClick={() => assignDate(todo, tomorrow)}
+                          onClick={() => assignDate(todo, dayKey(shiftDay(new Date(), 1)))}
                         >
                           {t("personalTodos.tomorrow")}
                         </button>
