@@ -96,6 +96,9 @@ $timer.Add_Tick({
       default { L '离线' 'Offline' }
     }
     $tasks = [int]$v.status.runningCommands + [int]$v.status.backgroundTasks
+    $taskLabel = if ($null -ne $v.status.runningCommands -and $null -ne $v.status.backgroundTasks) {
+      "$(L '任务' 'Tasks'): $tasks"
+    }
     $path = if ($v.status.connection -eq 'online') {
       switch ($v.status.path) {
         'lan' { L '同一网络直连' 'Direct on the same network' }
@@ -106,7 +109,7 @@ $timer.Add_Tick({
     }
     $label = if ($script:connecting) { L '正在连接…' 'Connecting…' }
       elseif (-not $script:paired) { L '未配对' 'Unpaired' }
-      else { (@($v.status.name, $connection, $path, "$(L '任务' 'Tasks'): $tasks") | Where-Object { $_ }) -join ' · ' }
+      else { (@($v.status.name, $connection, $path, $taskLabel) | Where-Object { $_ }) -join ' · ' }
     $state.Text = $label; $tray.Text = $label.Substring(0,[Math]::Min(63,$label.Length))
     if ($v.icon -and [IO.File]::Exists($v.icon) -and ($script:lastIcon -ne $v.icon -or $script:lastTasks -ne $tasks)) {
       $bitmap = New-Object System.Drawing.Bitmap($v.icon)

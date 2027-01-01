@@ -208,6 +208,7 @@ function apply(value) {
     paired = s.paired;
     unpairItem.hidden = !paired;
     const tasks = (s.runningCommands || 0) + (s.backgroundTasks || 0);
+    const totalKnown = s.runningCommands != null && s.backgroundTasks != null;
     const paths = {
       lan: l("同一网络直连", "Direct on the same network"),
       address: l("直连", "Direct"),
@@ -226,7 +227,7 @@ function apply(value) {
                 ? l("正在连接…", "Connecting…")
                 : l("离线", "Offline"),
             s.connection === "online" ? paths[s.path] : "",
-            l("任务：", "Tasks: ") + tasks,
+            totalKnown ? l("任务：", "Tasks: ") + tasks : "",
           ]
             .filter(Boolean)
             .join(" · ");
